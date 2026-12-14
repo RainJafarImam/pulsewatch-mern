@@ -1,5 +1,21 @@
 import { z } from 'zod';
 
+function isBlockedHost(hostname) {
+  const host = hostname.toLowerCase().replace(/\.$/, '').replace(/^\[|\]$/g, '');
+  const ipv4 = host.split('.').map(Number);
+
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '::1' ||
+    host === '0.0.0.0' ||
+    host === '169.254.169.254' ||
+    (ipv4.length === 4 &&
+      ipv4.every((part) => Number.isInteger(part) && part >= 0 && part <= 255) &&
+      ((ipv4[0] === 127) || ipv4[0] === 10 || (ipv4[0] === 192 && ipv4[1] === 168)))
+  );
+}
+
 const httpUrlSchema = z
   .string({ required_error: 'Service URL is required' })
   .trim()
@@ -11,7 +27,14 @@ const httpUrlSchema = z
     } catch {
       return false;
     }
-  }, 'URL must use http:// or https:// protocol');
+  }, 'URL must use http:// or https:// protocol')
+  .refine((value) => {
+    try {
+      return !isBlockedHost(new URL(value).hostname);
+    } catch {
+      return false;
+    }
+  }, 'Service URL cannot target a private, loopback, or metadata host');
 
 const tagsSchema = z
   .array(z.string().trim().min(1, 'Tag cannot be empty').max(30, 'Tag max length is 30'))

@@ -5,6 +5,7 @@ import {
   deleteService,
   diagnoseService,
   getAnalytics,
+  getServiceLogs,
   getServices,
   pingAll,
   pingService,
@@ -43,6 +44,7 @@ router
   .put(validateBody(updateServiceSchema), updateService)
   .delete(deleteService);
 
+router.get('/:id/logs', getServiceLogs);
 router.post('/:id/ping', pingService);
 router.post('/:id/ai-diagnose', aiDiagnoseLimiter, diagnoseService);
 

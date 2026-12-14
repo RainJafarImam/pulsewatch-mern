@@ -108,6 +108,39 @@ export async function getServices(req, res, next) {
 }
 
 /**
+ * GET /api/services/:id/logs
+ * Returns a bounded set of the most recent checks for a service.
+ */
+export async function getServiceLogs(req, res, next) {
+  try {
+    const service = await Service.findById(req.params.id).select('_id').lean();
+    if (!service) {
+      throw createHttpError(404, 'Service not found');
+    }
+
+    const rawLimit = req.query.limit;
+    const limit = rawLimit === undefined ? 20 : Number(rawLimit);
+    if (
+      typeof rawLimit === 'object' ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 50
+    ) {
+      throw createHttpError(400, 'Limit must be an integer between 1 and 50');
+    }
+
+    const logs = await CheckLog.find({ serviceId: service._id })
+      .sort({ checkedAt: -1 })
+      .limit(limit)
+      .lean();
+
+    res.json({ logs });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
  * GET /api/services/analytics
  * Computes fleet-wide counts, average latency, and uptime percentage using MongoDB aggregation.
  */

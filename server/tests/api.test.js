@@ -41,12 +41,24 @@ async function runTests() {
     assert.ok(Array.isArray(invalidRes.body.details), 'Expected Zod field details');
     console.log('✓ 2. Zod validation rejects invalid URL (400)');
 
-    // 3. POST /api/services creation (201)
+    // 3. Reject loopback URLs (400)
+    const loopbackRes = await request('/api/services', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Loopback Service',
+        url: 'http://127.0.0.1:5000',
+      }),
+    });
+    assert.equal(loopbackRes.status, 400, 'Expected loopback URL to be rejected');
+    assert.match(loopbackRes.body.error, /private, loopback, or metadata host/i);
+    console.log('✓ 3. POST /api/services rejects loopback URL (400)');
+
+    // 4. POST /api/services creation (201)
     const createRes = await request('/api/services', {
       method: 'POST',
       body: JSON.stringify({
         name: 'PulseWatch Self Probe',
-        url: `${BASE_URL}/api/health`,
+        url: 'https://example.com',
         expectedStatusCode: 200,
         latencyThresholdMs: 1500,
         tags: ['core', 'api'],
@@ -58,9 +70,9 @@ async function runTests() {
     assert.equal(createRes.body.service.expectedStatusCode, 200);
     assert.deepEqual(createRes.body.service.tags, ['core', 'api']);
     createdId = createRes.body.service._id;
-    console.log('✓ 3. POST /api/services creates service (201)');
+    console.log('✓ 4. POST /api/services creates service (201)');
 
-    // 4. POST /api/services/:id/ping creating a CheckLog (200)
+    // 5. POST /api/services/:id/ping creating a CheckLog (200)
     const pingRes = await request(`/api/services/${createdId}/ping`, {
       method: 'POST',
     });
@@ -76,10 +88,24 @@ async function runTests() {
       'Expected operational or degraded status'
     );
     console.log(
-      `✓ 4. POST /api/services/:id/ping created CheckLog (${pingRes.body.service.status}, ${pingRes.body.checkLog.latencyMs} ms)`
+      `✓ 5. POST /api/services/:id/ping created CheckLog (${pingRes.body.service.status}, ${pingRes.body.checkLog.latencyMs} ms)`
     );
 
-    // 5. GET /api/services/analytics returning aggregated metrics (200)
+    // 6. GET /api/services/:id/logs returns CheckLog entries (200)
+    const logsRes = await request(`/api/services/${createdId}/logs`);
+    assert.equal(logsRes.status, 200, 'Expected service logs to return 200');
+    assert.ok(Array.isArray(logsRes.body.logs), 'Expected logs array');
+    assert.ok(logsRes.body.logs.length >= 1, 'Expected recorded CheckLog entry');
+    assert.equal(String(logsRes.body.logs[0].serviceId), createdId);
+    assert.ok(logsRes.body.logs[0].checkedAt, 'Expected checkedAt timestamp');
+    console.log('✓ 6. GET /api/services/:id/logs returns recorded CheckLogs (200)');
+
+    // 7. GET /api/services/:id/logs returns 404 for a missing service
+    const missingLogsRes = await request('/api/services/507f1f77bcf86cd799439011/logs');
+    assert.equal(missingLogsRes.status, 404, 'Expected missing service logs to return 404');
+    console.log('✓ 7. GET /api/services/:id/logs returns 404 for missing service');
+
+    // 8. GET /api/services/analytics returning aggregated metrics (200)
     const analyticsRes = await request('/api/services/analytics');
     assert.equal(analyticsRes.status, 200, 'Expected GET /api/services/analytics to return 200');
     assert.equal(typeof analyticsRes.body.totalServices, 'number');
@@ -89,9 +115,9 @@ async function runTests() {
     assert.equal(typeof analyticsRes.body.downCount, 'number');
     assert.equal(typeof analyticsRes.body.avgLatencyMs, 'number');
     assert.equal(typeof analyticsRes.body.overallUptimePercent, 'number');
-    console.log('✓ 5. GET /api/services/analytics returns aggregated metrics (200)');
+    console.log('✓ 8. GET /api/services/analytics returns aggregated metrics (200)');
 
-    // 6. POST /api/services/:id/ai-diagnose returning structured JSON triage (200)
+    // 9. POST /api/services/:id/ai-diagnose returning structured JSON triage (200)
     const diagnoseRes = await request(`/api/services/${createdId}/ai-diagnose`, {
       method: 'POST',
     });
@@ -110,18 +136,18 @@ async function runTests() {
     assert.equal(typeof triage.statusUpdateSummary, 'string');
     assert.ok(['gemini', 'fallback'].includes(triage.source), 'Expected triage source');
     console.log(
-      `✓ 6. POST /api/services/:id/ai-diagnose returned structured triage (${triage.severity}, source: ${triage.source})`
+      `✓ 9. POST /api/services/:id/ai-diagnose returned structured triage (${triage.severity}, source: ${triage.source})`
     );
 
-    // 7. Invalid MongoDB ID handled by errorHandler (400)
+    // 10. Invalid MongoDB ID handled by errorHandler (400)
     const castErrRes = await request('/api/services/invalid-mongo-id', {
       method: 'DELETE',
     });
     assert.equal(castErrRes.status, 400, 'Expected CastError to return 400');
     assert.ok(castErrRes.body.error);
-    console.log('✓ 7. Invalid MongoDB ID returns 400 via errorHandler');
+    console.log('✓ 10. Invalid MongoDB ID returns 400 via errorHandler');
 
-    // 8. DELETE /api/services/:id cascading cleanup (200)
+    // 11. DELETE /api/services/:id cascading cleanup (200)
     const deleteRes = await request(`/api/services/${createdId}`, {
       method: 'DELETE',
     });
@@ -133,10 +159,10 @@ async function runTests() {
     );
     createdId = null;
     console.log(
-      `✓ 8. DELETE /api/services/:id cascaded cleanup (${deleteRes.body.deletedLogsCount} CheckLog removed)`
+      `✓ 11. DELETE /api/services/:id cascaded cleanup (${deleteRes.body.deletedLogsCount} CheckLog removed)`
     );
 
-    console.log('\nAll 8 PulseWatch AI API tests passed.');
+    console.log('\nAll 11 PulseWatch AI API tests passed.');
   } finally {
     if (createdId) {
       await request(`/api/services/${createdId}`, { method: 'DELETE' }).catch(() => {});
