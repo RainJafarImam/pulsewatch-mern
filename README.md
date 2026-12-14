@@ -8,15 +8,16 @@
 
 ## 2. Features & Functionality
 
+- **Dedicated Health Check Route (`GET /api/health`)**: Modularized into `server/routes/healthRoutes.js` to report server uptime, timestamp, and MongoDB connection state cleanly without coupling `server.js` directly to `serviceController.js`.
 - **Live HTTP/HTTPS Probing (5s Timeout)**: Sends real `GET` requests with an `AbortController` 5-second timeout and measures round-trip latency with `performance.now()`.
 - **SLA-Based Status Classification**: Classifies every probe as `operational` (matches `expectedStatusCode` within `latencyThresholdMs`), `degraded` (matches status code but latency exceeds threshold), or `down` (status mismatch, timeout, DNS/TLS error, or connection failure).
-- **CheckLog History, Modal Viewer & Inline SVG Sparklines**: Persists every check to a `CheckLog` collection, exposes `GET /api/services/:id/logs` for inspecting timestamped probe history in `CheckHistoryModal`, and enriches `GET /api/services` with each service's latest 10 latencies via a single MongoDB aggregation pipeline (no N+1 queries) for inline SVG sparklines.
-- **Full Service CRUD & Inline Editing**: Supports creating, editing (`Edit` modal via `PUT /api/services/:id`), and cascading deletes (`DELETE /api/services/:id` removes associated `CheckLog` records).
-- **Concurrent Batch Polling & 30s Auto-Refresh**: `POST /api/services/ping-all` probes all services concurrently via `Promise.allSettled`; the dashboard top bar includes an `Auto-Refresh (30s)` toggle for hands-free polling.
+- **Check History API, Modal & Inline SVG Sparklines**: Persists every check in `CheckLog`, exposes `GET /api/services/:id/logs` to inspect recent probe timestamps, status badges, HTTP codes, latencies, and errors in `CheckHistoryModal.jsx`, and enriches `GET /api/services` with the latest 10 latencies via a single MongoDB aggregation pipeline (no N+1 queries) for inline SVG sparklines.
+- **Edit Service CRUD Flow & Cascading Delete**: Supports creating, updating (`Edit` modal via `PUT /api/services/:id`), and deleting services (`DELETE /api/services/:id` cascades cleanup to associated `CheckLog` documents).
+- **Concurrent Batch Polling & 30s Auto-Refresh**: `POST /api/services/ping-all` checks all registered endpoints concurrently via `Promise.allSettled`; the top bar includes an `Auto-Refresh (30s)` toggle for hands-free periodic polling.
 - **MongoDB Aggregation Analytics**: `GET /api/services/analytics` computes `totalServices`, `operationalCount`, `degradedCount`, `downCount`, `avgLatencyMs`, and `overallUptimePercent` using a server-side `$group` pipeline.
-- **Live Search & Status Filtering**: Supports real-time search across service names, URLs, and tags (`?search=`) combined with status pills (`?status=operational|degraded|down|unknown`).
+- **Live Search & Status Filtering**: Filters services in real time across names, URLs, and tags (`?search=`) combined with status pills (`?status=operational|degraded|down|unknown`).
 - **AI Incident Copilot with Zero-Failure Fallback**: `POST /api/services/:id/ai-diagnose` sends service configuration and the last 10 `CheckLog` records to `gemini-3.8-flash` for strict JSON triage (`severity`, `likelyRootCause`, 3-step `recommendedActions`, `statusUpdateSummary`), seamlessly falling back to a deterministic rule-based triage engine (`source: "fallback"`) when `GEMINI_API_KEY` is omitted or unreachable.
-- **SSRF Host Guard, Validation, Security & Error Handling**: Zod schemas (`validateBody` middleware) validate payloads and block private/loopback/metadata hosts (`localhost`, `::1`, `0.0.0.0`, `169.254.169.254`, `127.0.0.0/8`, `10.0.0.0/8`, `192.168.0.0/16`), alongside `helmet` security headers, `express-rate-limit` (15 requests/minute on `/api/services/:id/ai-diagnose`), centralized error normalization (`ValidationError`, `CastError`, MongoDB duplicate key `11000`, `404`, `500`), and graceful `SIGINT`/`SIGTERM` shutdown.
+- **SSRF Protection, Validation, Security & Error Handling**: `serviceValidator.js` enforces `http:`/`https:` URLs and blocks private, loopback, and metadata hosts (`localhost`, `::1`, `0.0.0.0`, `169.254.169.254`, `127.0.0.0/8`, `10.0.0.0/8`, `192.168.0.0/16`), paired with reusable Zod middleware (`validate.js`), `helmet`, `express-rate-limit` (15 req/min on `/api/services/:id/ai-diagnose`), centralized error handling (`ValidationError`, `CastError`, duplicate key `11000`, `404`, `500`), and graceful `SIGINT`/`SIGTERM` shutdown.
 
 ---
 
@@ -38,7 +39,8 @@
 ```mermaid
 flowchart LR
     UI["React + Vite Dashboard (/client)"] -->|"/api proxy"| API["Express API (/server)"]
-    API -->|"Zod + SSRF guard + Helmet + Rate Limit"| CTRL["serviceController.js"]
+    API -->|"healthRoutes.js"| CTRL["serviceController.js"]
+    API -->|"serviceRoutes.js (Zod + SSRF + Rate Limit)"| CTRL
     CTRL -->|"pingSingleService / pingAllServices"| HC["healthCheckService.js"]
     HC -->|"5s AbortController fetch"| EXT["Monitored HTTP/HTTPS Endpoints"]
     HC -->|"Save snapshot + CheckLog"| DB[("MongoDB: Service & CheckLog")]
@@ -57,8 +59,7 @@ pulsewatch-mern/
 ├── screenshots/
 │   ├── ai-triage.png
 │   ├── check-history.png
-│   ├── codezero-git-tree.jpg
-│   ├── codezero.png
+│   ├── code0-graph.png
 │   └── dashboard.png
 ├── client/
 │   ├── index.html
@@ -105,16 +106,16 @@ pulsewatch-mern/
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | Server uptime and MongoDB connection status |
+| `GET` | `/api/health` | Server uptime and MongoDB connection status (via `healthRoutes.js`) |
 | `GET` | `/api/services` | List services (`?status=` and `?search=`) with last 10 `recentLatencies` |
 | `GET` | `/api/services/analytics` | MongoDB aggregation metrics (`totalServices`, `overallUptimePercent`, `avgLatencyMs`, counts) |
-| `GET` | `/api/services/:id/logs` | Fetch recent `CheckLog` entries for a service (`404` if missing) |
-| `POST` | `/api/services` | Create a monitored service (Zod + SSRF validated) |
-| `PUT` | `/api/services/:id` | Update service configuration (Zod + SSRF validated) |
+| `GET` | `/api/services/:id/logs` | Retrieve recent `CheckLog` entries for a service (`404` if missing) |
+| `POST` | `/api/services` | Create a monitored service (Zod + SSRF host validated) |
+| `PUT` | `/api/services/:id` | Update service configuration (Zod + SSRF host validated) |
 | `DELETE` | `/api/services/:id` | Delete service and cascade-delete its `CheckLog` records |
 | `POST` | `/api/services/:id/ping` | Run live probe, persist `CheckLog`, update service status |
 | `POST` | `/api/services/ping-all` | Run concurrent batch checks across all services via `Promise.allSettled` |
-| `POST` | `/api/services/:id/ai-diagnose` | Rate-limited AI incident triage (`gemini-3.8-flash` or fallback) |
+| `POST` | `/api/services/:id/ai-diagnose` | Rate-limited AI incident triage (`gemini-3.8-flash` or deterministic fallback) |
 
 ---
 
@@ -191,58 +192,58 @@ npm run build
 
 ### Observed Verification Results
 - **Backend API Suite (`npm test`)**: **11/11 tests passed** (`GET /api/health`, Zod invalid URL `400`, SSRF loopback URL `400`, service creation `201`, live `ping` + `CheckLog` creation `200`, `GET /api/services/:id/logs` `200` and missing-service `404`, `/api/services/analytics` aggregation `200`, `/api/services/:id/ai-diagnose` structured JSON `200`, invalid ObjectId `CastError` `400`, and cascading `DELETE` removing associated `CheckLog` entries).
-- **Production Client Build (`npm run build`)**: Built cleanly (`35 modules transformed` in `1.05s`).
+- **Production Client Build (`npm run build`)**: Built cleanly (**35 modules transformed** in `1.05s`).
 - **Live Browser Verification (`http://localhost:5173/` at `1440x900`)**:
-  - Zero unexpected console errors during initial load and normal dashboard usage (`Auto-Refresh (30s)` toggle, `History`, `Edit`, `Run Check`, and `AI Diagnose`).
+  - **0 unexpected console errors** during initial page load and normal dashboard interactions (`Auto-Refresh (30s)` toggle, `History`, `Edit`, `Run Check`, and `AI Diagnose`; `1` expected `400 Bad Request` occurred only during the intentional SSRF test submitting `http://127.0.0.1:5000`).
   - Live services rendered with sparklines and SLA metrics (`https://api.github.com` → `Operational`, `HTTP 200`, `813 ms`; `https://jsonplaceholder.typicode.com/posts/1` → `Operational`, `HTTP 200`, `112 ms`; `https://httpstat.us/503` → `Down`, `512 ms`).
-  - `CheckHistoryModal` displayed timestamped check entries, status badges, HTTP status codes, and latencies.
-  - Submitting `http://127.0.0.1:5000` in the `Edit` modal triggered inline SSRF `400` validation (`"Service URL cannot target a private, loopback, or metadata host"`).
-  - `AI Diagnose` on `Payment Gateway 503` rendered `Severity: P1` in deterministic fallback mode (`Fallback` badge, analyzing 3 recent checks).
+  - `CheckHistoryModal` rendered formatted check timestamps, `Operational` status badges, HTTP status codes, and latencies (`813 ms`, `377 ms`, `84 ms`, `428 ms`).
+  - **AI Diagnose Mode**: Verified in **deterministic fallback mode (`Fallback` badge, `Severity: P1`, analyzing 3 recent checks)** because `GEMINI_API_KEY` was omitted in `server/.env` during verification (live `gemini-3.8-flash` mode activates automatically when a valid `GEMINI_API_KEY` is provided).
 
-### Dashboard Overview (`screenshots/dashboard.png`)
+### Screenshots
+
+#### Dashboard Overview (`screenshots/dashboard.png`)
 ![PulseWatch AI Dashboard](./screenshots/dashboard.png)
 
-### Check History Modal (`screenshots/check-history.png`)
+#### Check History Modal (`screenshots/check-history.png`)
 ![PulseWatch AI Check History Modal](./screenshots/check-history.png)
 
-### AI Incident Copilot Modal (`screenshots/ai-triage.png`)
+#### AI Incident Copilot Modal (`screenshots/ai-triage.png`)
 ![PulseWatch AI Triage Modal](./screenshots/ai-triage.png)
+
+#### CodeZero Dependency Graph (`screenshots/code0-graph.png`)
+![CodeZero Dependency Graph](./screenshots/code0-graph.png)
 
 ---
 
 ## 8. Known Limitations
 
-- **On-Demand & Client-Interval Probing**: Health checks run manually via **Run Check** / **Check All Services** or while the dashboard's **Auto-Refresh (30s)** toggle is active; there is no standalone background server cron or webhook alert dispatcher yet.
+- **On-Demand & Client-Interval Probing**: Health checks run manually via **Run Check** / **Check All Services** or while the browser's **Auto-Refresh (30s)** toggle is active; there is no standalone server-side cron scheduler or webhook alert dispatcher yet.
 - **No Authentication / RBAC**: Designed as a single-workspace monitor without user login, multi-tenant isolation, or role-based permissions.
-- **Hostname-Level SSRF Guard**: `serviceValidator.js` blocks `localhost`, `::1`, `0.0.0.0`, `169.254.169.254`, `127.0.0.0/8`, `10.0.0.0/8`, and `192.168.0.0/16` at validation time; in multi-tenant production environments, also perform post-DNS-resolution IP validation (including `172.16.0.0/12` and DNS-rebinding checks) before `fetch()`.
+- **Hostname-Level SSRF Guard**: `serviceValidator.js` blocks `localhost`, `::1`, `0.0.0.0`, `169.254.169.254`, `127.0.0.0/8`, `10.0.0.0/8`, and `192.168.0.0/16` at validation time; in multi-tenant production environments, add post-DNS-resolution IP validation (including `172.16.0.0/12` and DNS-rebinding checks) before `fetch()`.
 - **AI Fallback Mode**: When `GEMINI_API_KEY` is omitted in `server/.env` (or if the Gemini API errors/times out), `/api/services/:id/ai-diagnose` intentionally returns deterministic rule-based diagnostics (`source: "fallback"`) instead of failing.
 
 ---
 
 ## 9. AI Development Experience (Frigga Code0) & 4 Specific Code0 Tasks
 
-The **CodeZero (`frigga.code0`)** VS Code extension was used alongside implementation to audit architecture boundaries, trace end-to-end execution paths, verify validation/error paths, and review repository hygiene before submission.
+The **CodeZero (`frigga.code0`)** VS Code extension was used throughout development across planning, graph auditing, feature implementation, verification, and git hygiene.
 
-### Task 1 — Architecture & Layer Separation Audit via Code Graph
-- **How Code0 helped**: Used Code0's Code Graph (`21 nodes · 23 edges`) to inspect dependency edges across `server/routes/` (`healthRoutes.js`, `serviceRoutes.js`) → `server/controllers/serviceController.js` → `server/services/` (`healthCheckService.js`, `aiTriageService.js`) → `server/models/` (`Service.js`, `CheckLog.js`), as well as the `client/` component graph (`main.jsx` → `App.jsx` → `AnalyticsBar.jsx`, `ServiceForm.jsx`, `ServiceCard.jsx`, `CheckHistoryModal.jsx`, `AiTriageModal.jsx`, `api.js`), confirming clean layer separation.
-- **What was independently verified**: Checked `serviceRoutes.js` route ordering manually so static paths (`/analytics`, `/ping-all`) sit above `/:id` parameter routes (`/:id/logs`, `/:id/ping`, `/:id/ai-diagnose`), preventing Express from treating `analytics` as a MongoDB `ObjectId`.
-- **Final outcome**: Clean, interview-ready MVC + Service separation with single-purpose modules and zero circular imports.
+### Task 1 — Dependency Graph Audit & `healthRoutes.js` Extraction
+- **How Code0 helped**: Used CodeZero's **Graph** view to inspect module dependencies in `server/` and spotted a direct coupling edge from `server/server.js` to `server/controllers/serviceController.js` for `GET /api/health`, while all `/api/services` endpoints went through `routes/`.
+- **What was independently verified**: Extracted `server/routes/healthRoutes.js`, updated `server.js` to mount `/api/health`, and inspected `git diff --stat` and route behavior to confirm `/api/health` stayed clean and decoupled.
+- **Final outcome**: Uniform route-layer separation (`server.js` → `routes/` → `controllers/` → `services/` → `models/`) committed on `main` (`7445c40`).
 
-![CodeZero Code Graph](./screenshots/codezero.png)
+### Task 2 — Check History API, SSRF URL Guard, `.code0/` Ignore & 11-Test Suite
+- **How Code0 helped**: Used CodeZero **Chat / Tasks** to design and implement `GET /api/services/:id/logs`, add `isBlockedHost()` SSRF protection in `server/validators/serviceValidator.js`, add `.code0/` to `.gitignore`, and expand `server/tests/api.test.js` from 8 to 11 integration tests.
+- **What was independently verified**: Checked the process bound to port `5000` (clearing any stale pre-edit server process so the updated server handled requests) and ran `npm test` directly in `server/` to verify all **11/11** assertions passed, including loopback SSRF `400` rejection and `GET /api/services/:id/logs` `200`/`404` responses.
+- **Final outcome**: Validated backend Milestone 1 merged into `main` (`eacb53b`) with SSRF protection, check history retrieval, and clean `.gitignore` coverage.
 
-### Task 2 — End-to-End Trace of `/api/services/:id/ai-diagnose` & Fallback Behavior
-- **How Code0 helped**: Traced the request flow from `ServiceCard.jsx` ("AI Diagnose") → `api.js` → `aiDiagnoseLimiter` → `diagnoseService` → `analyzeServiceIncident()` → `AiTriageModal.jsx` to verify that both Gemini (`source: "gemini"`) and fallback (`source: "fallback"`) paths return the exact same JSON contract.
-- **What was independently verified**: Tested `POST /api/services/:id/ai-diagnose` without `GEMINI_API_KEY` in `npm test` (Test #9) and against the live failing endpoint in the browser UI, inspecting the modal's `Severity: P1`, `Fallback` badge, root cause, 3-step runbook, and status summary.
-- **Final outcome**: Guaranteed structured triage output in the UI regardless of API key availability or upstream LLM latency.
+### Task 3 — Frontend Upgrades (`CheckHistoryModal`, Edit CRUD & 30s Auto-Refresh)
+- **How Code0 helped**: Used CodeZero **Chat / Tasks** to implement `client/src/components/CheckHistoryModal.jsx`, wire the `Edit` service modal (`PUT /api/services/:id`) in `App.jsx` and `ServiceForm.jsx`, add `History`/`Edit` actions on `ServiceCard.jsx`, and build the `Auto-Refresh (30s)` interval toggle.
+- **What was independently verified**: Verified all features in a live Chromium browser at `http://localhost:5173` (`1440x900`)—confirming timestamped history rows, inline `400` SSRF error display when submitting `http://127.0.0.1:5000` in Edit mode, `Auto-Refresh (30s)` state toggling, `AI Diagnose` (`P1` Fallback), `0` unexpected console errors, and `npm run build` (`35` modules).
+- **Final outcome**: Complete Milestone 2 frontend merged into `main` (`4c85331`).
 
-### Task 3 — Validation, SSRF Guard & Error-Handling Review
-- **How Code0 helped**: Audited how `validateBody(createServiceSchema / updateServiceSchema)` in `middleware/validate.js`, `isBlockedHost()` in `validators/serviceValidator.js`, Mongoose `CastError` in `middleware/errorHandler.js`, and `CheckLog.deleteMany({ serviceId })` in `deleteService` handle malformed/unsafe inputs and cleanup.
-- **What was independently verified**: Executed `npm test` (`server/tests/api.test.js`) confirming `400` responses on invalid URLs (Test #2), loopback SSRF URLs (Test #3), and malformed MongoDB IDs (Test #10), `200`/`404` responses on `GET /api/services/:id/logs` (Tests #6–#7), and `deletedLogsCount >= 1` on `DELETE /api/services/:id` (Test #11), plus tested the SSRF `400` inline error banner in the `Edit` UI modal.
-- **Final outcome**: All 11 integration assertions pass deterministically with clean JSON errors, SSRF host protection, and zero orphaned `CheckLog` documents.
-
-### Task 4 — Diff & Commit Hygiene Review via Git Tree Before Pushing
-- **How Code0 helped**: Reviewed branch history, staged changes, and ignore rules via Code0's Git Tree to isolate feature commits (`refactor(server)`, `feat(server)`, `feat(client)`) while keeping `server/.env`, `node_modules/`, `.code0/`, and `client/dist/` excluded.
-- **What was independently verified**: Ran `git status` and `git diff --cached --stat` before each commit to confirm no secrets, `.code0/` metadata, or build artifacts were tracked or pushed.
-- **Final outcome**: Clean commit history on `main` with isolated milestone commits and zero leaked credentials or build clutter.
-
-![CodeZero Git Tree](./screenshots/codezero-git-tree.jpg)
+### Task 4 — Architectural Graph Verification (`21` Nodes) & Branch Hygiene
+- **How Code0 helped**: Re-inspected CodeZero's **Graph** view (`21 nodes · 23 edges`, captured in `./screenshots/code0-graph.png`) and **Git Tree** to confirm `healthRoutes.js` and `CheckHistoryModal.jsx` integrated cleanly with zero circular dependencies, and verified temporary `code0/*` feature branches were merged and cleaned up.
+- **What was independently verified**: Ran `git status`, `git ls-files server/.env`, and `git log --oneline` to confirm `server/.env`, `node_modules/`, `.code0/`, and `client/dist/` remain untracked/ignored while only clean source, docs, and referenced screenshots are committed.
+- **Final outcome**: Public, self-contained, submission-ready `main` branch on GitHub.
