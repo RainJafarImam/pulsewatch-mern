@@ -3,8 +3,8 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import { connectDB, disconnectDB } from './config/db.js';
-import { getHealth } from './controllers/serviceController.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import healthRoutes from './routes/healthRoutes.js';
 import serviceRoutes from './routes/serviceRoutes.js';
 
 const app = express();
@@ -17,7 +17,7 @@ app.use(cors({ origin: CLIENT_ORIGIN }));
 app.use(express.json({ limit: '64kb' }));
 
 // API routes
-app.get('/api/health', getHealth);
+app.use('/api/health', healthRoutes);
 app.use('/api/services', serviceRoutes);
 
 // 404 and centralized error handling
