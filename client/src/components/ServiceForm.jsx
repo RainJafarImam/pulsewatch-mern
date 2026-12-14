@@ -1,11 +1,17 @@
 import { useState } from 'react';
 
-export default function ServiceForm({ onCreate }) {
-  const [name, setName] = useState('');
-  const [url, setUrl] = useState('');
-  const [expectedStatusCode, setExpectedStatusCode] = useState('200');
-  const [latencyThresholdMs, setLatencyThresholdMs] = useState('1500');
-  const [tag, setTag] = useState('');
+export default function ServiceForm({ service, onCreate, onSave, onCancel }) {
+  const isEditing = Boolean(service);
+  const [name, setName] = useState(service?.name || '');
+  const [url, setUrl] = useState(service?.url || '');
+  const [expectedStatusCode, setExpectedStatusCode] = useState(
+    String(service?.expectedStatusCode ?? 200)
+  );
+  const [latencyThresholdMs, setLatencyThresholdMs] = useState(
+    String(service?.latencyThresholdMs ?? 1500)
+  );
+  const [tag, setTag] = useState((service?.tags || []).join(', '));
+  const [incidentNote, setIncidentNote] = useState(service?.incidentNote || '');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -31,19 +37,24 @@ export default function ServiceForm({ onCreate }) {
 
     setIsSubmitting(true);
     try {
-      await onCreate({
+      const payload = {
         name: trimmedName,
         url: trimmedUrl,
         expectedStatusCode: Number(expectedStatusCode) || 200,
         latencyThresholdMs: Number(latencyThresholdMs) || 1500,
         tags: parsedTags,
-      });
-
-      setName('');
-      setUrl('');
-      setExpectedStatusCode('200');
-      setLatencyThresholdMs('1500');
-      setTag('');
+      };
+      if (isEditing) {
+        payload.incidentNote = incidentNote.trim();
+        await onSave(payload);
+      } else {
+        await onCreate(payload);
+        setName('');
+        setUrl('');
+        setExpectedStatusCode('200');
+        setLatencyThresholdMs('1500');
+        setTag('');
+      }
     } catch (err) {
       setError(err.message || 'Failed to add service.');
     } finally {
@@ -52,9 +63,9 @@ export default function ServiceForm({ onCreate }) {
   }
 
   return (
-    <section className="panel" aria-labelledby="add-service-heading">
-      <h2 id="add-service-heading" className="panel-title">
-        Monitor a New Endpoint
+    <section className="panel" aria-labelledby={isEditing ? 'edit-service-heading' : 'add-service-heading'}>
+      <h2 id={isEditing ? 'edit-service-heading' : 'add-service-heading'} className="panel-title">
+        {isEditing ? 'Edit Service' : 'Monitor a New Endpoint'}
       </h2>
 
       <form className="service-form" onSubmit={handleSubmit} noValidate>
@@ -117,7 +128,7 @@ export default function ServiceForm({ onCreate }) {
           </label>
 
           <label className="field" htmlFor="service-tag">
-            <span>Tag</span>
+            <span>Tags</span>
             <input
               id="service-tag"
               name="tag"
@@ -131,10 +142,30 @@ export default function ServiceForm({ onCreate }) {
             />
           </label>
 
+          {isEditing && (
+            <label className="field field-full" htmlFor="service-incident-note">
+              <span>Incident Note</span>
+              <textarea
+                id="service-incident-note"
+                name="incidentNote"
+                rows={3}
+                maxLength={500}
+                value={incidentNote}
+                onChange={(e) => setIncidentNote(e.target.value)}
+                disabled={isSubmitting}
+              />
+            </label>
+          )}
+
           <div className="form-submit">
             <button type="submit" className="btn btn-accent" disabled={isSubmitting}>
-              {isSubmitting ? 'Adding...' : 'Add Service'}
+              {isSubmitting ? (isEditing ? 'Saving...' : 'Adding...') : (isEditing ? 'Save Changes' : 'Add Service')}
             </button>
+            {isEditing && (
+              <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={isSubmitting}>
+                Cancel
+              </button>
+            )}
           </div>
         </div>
 

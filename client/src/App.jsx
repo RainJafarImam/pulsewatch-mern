@@ -7,9 +7,11 @@ import {
   fetchServices,
   pingAllServices,
   pingService,
+  updateService,
 } from './api.js';
 import AiTriageModal from './components/AiTriageModal.jsx';
 import AnalyticsBar from './components/AnalyticsBar.jsx';
+import CheckHistoryModal from './components/CheckHistoryModal.jsx';
 import ServiceCard from './components/ServiceCard.jsx';
 import ServiceForm from './components/ServiceForm.jsx';
 
@@ -28,12 +30,15 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isCheckingAll, setIsCheckingAll] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(false);
   const [errorBanner, setErrorBanner] = useState('');
 
   const [pingingIds, setPingingIds] = useState({});
   const [diagnosingIds, setDiagnosingIds] = useState({});
   const [deletingIds, setDeletingIds] = useState({});
   const [triageResult, setTriageResult] = useState(null);
+  const [editingService, setEditingService] = useState(null);
+  const [historyService, setHistoryService] = useState(null);
 
   const loadDashboard = useCallback(async (status, search) => {
     setErrorBanner('');
@@ -58,9 +63,23 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [statusFilter, searchQuery, loadDashboard]);
 
+  useEffect(() => {
+    if (!autoRefresh) return undefined;
+    const interval = setInterval(() => {
+      loadDashboard(statusFilter, searchQuery);
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [autoRefresh, statusFilter, searchQuery, loadDashboard]);
+
   async function handleCreate(payload) {
     await createService(payload);
     await loadDashboard(statusFilter, searchQuery);
+  }
+
+  async function handleUpdate(payload) {
+    await updateService(editingService._id, payload);
+    await loadDashboard(statusFilter, searchQuery);
+    setEditingService(null);
   }
 
   async function handlePing(id) {
@@ -154,6 +173,15 @@ export default function App() {
 
           <button
             type="button"
+            className={`pill auto-refresh-toggle ${autoRefresh ? 'pill-active' : ''}`}
+            aria-pressed={autoRefresh}
+            onClick={() => setAutoRefresh((active) => !active)}
+          >
+            Auto-Refresh (30s) {autoRefresh ? 'On' : 'Off'}
+          </button>
+
+          <button
+            type="button"
             className="btn btn-accent"
             onClick={handleCheckAll}
             disabled={isCheckingAll || isLoading || (analytics?.totalServices ?? 0) === 0}
@@ -216,11 +244,39 @@ export default function App() {
                 onPing={handlePing}
                 onDiagnose={handleDiagnose}
                 onDelete={handleDelete}
+                onEdit={setEditingService}
+                onHistory={setHistoryService}
               />
             ))}
           </section>
         )}
       </main>
+
+      {editingService && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-service-heading"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setEditingService(null);
+          }}
+        >
+          <div className="modal-card">
+            <ServiceForm
+              key={editingService._id}
+              service={editingService}
+              onSave={handleUpdate}
+              onCancel={() => setEditingService(null)}
+            />
+          </div>
+        </div>
+      )}
+
+      <CheckHistoryModal
+        service={historyService}
+        onClose={() => setHistoryService(null)}
+      />
 
       <AiTriageModal result={triageResult} onClose={() => setTriageResult(null)} />
     </div>

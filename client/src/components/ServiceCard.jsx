@@ -73,6 +73,8 @@ export default function ServiceCard({
   onPing,
   onDiagnose,
   onDelete,
+  onEdit,
+  onHistory,
 }) {
   const statusClass = `badge-${service.status || 'unknown'}`;
   const busy = isPinging || isDiagnosing || isDeleting;
@@ -128,6 +130,23 @@ export default function ServiceCard({
       />
 
       <div className="card-actions">
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => onHistory(service)}
+        >
+          History
+        </button>
+
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => onEdit(service)}
+          disabled={busy}
+        >
+          Edit
+        </button>
+
         <button
           type="button"
           className="btn btn-secondary"

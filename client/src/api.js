@@ -41,6 +41,18 @@ export function createService(payload) {
   });
 }
 
+export function updateService(id, data) {
+  return request(`/api/services/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export function getServiceLogs(id, limit = 15) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  return request(`/api/services/${id}/logs?${params}`);
+}
+
 export function pingService(id) {
   return request(`/api/services/${id}/ping`, {
     method: 'POST',
